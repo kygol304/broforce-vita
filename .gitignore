@@ -1,0 +1,10 @@
+# made by the converter from your copy of the game: never publish it
+output/
+converter/cache/
+# builds
+build/
+mono/work/
+*.o
+libvitaGL.a
+__pycache__/
+sce_sys_local/

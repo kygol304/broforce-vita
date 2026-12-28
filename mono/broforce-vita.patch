@@ -1,0 +1,478 @@
+diff --git a/eglib/configure.ac b/eglib/configure.ac
+index efde14304..ecccd1ee0 100644
+--- a/eglib/configure.ac
++++ b/eglib/configure.ac
+@@ -1,7 +1,7 @@
+ AC_INIT(README)
+ AC_CANONICAL_SYSTEM
+ 
+-CFLAGS="$CFLAGS -g -O0 -D_GNU_SOURCE"
++CFLAGS="$CFLAGS -g -D_GNU_SOURCE"
+ # We use a separate variable to pass down CPPFLAGS and CFLAGS from the main mono 
+ # configure, because of autoconf brokeness
+ if test "x$CPPFLAGS_FOR_EGLIB" != "x"; then
+diff --git a/libgc/alloc.c b/libgc/alloc.c
+index ef19feaa3..20c627af4 100644
+--- a/libgc/alloc.c
++++ b/libgc/alloc.c
+@@ -110,6 +110,8 @@ extern signed_word GC_mem_found;  /* Number of reclaimed longwords	*/
+ GC_bool GC_dont_expand = 0;
+ 
+ word GC_free_space_divisor = 3;
++__attribute__((visibility("default"))) int mono_bro_version = 1;
++__attribute__((visibility("default"))) word *mono_bro_gc_divisor = &GC_free_space_divisor;
+ 
+ extern GC_bool GC_collection_in_progress();
+ 		/* Collection is in progress, or was abandoned.	*/
+@@ -388,8 +390,28 @@ static int set_realtime (int nanoseconds)
+  * If stop_func is not GC_never_stop_func, then abort if stop_func returns TRUE.
+  * Return TRUE if we successfully completed the collection.
+  */
++static GC_bool GC_try_to_collect_timed(GC_stop_func stop_func);
++/* PS Vita: number of collections, their total and longest time in microseconds, read and reset by the loader */
++__attribute__((visibility("default"))) unsigned mono_bro_gc[3];
++/* the marking alone: last one in microseconds; and whether the other cores help (read at each collection) */
++__attribute__((visibility("default"))) unsigned mono_bro_gc_mark_us, mono_bro_gc_helpers = 1;
++/* 2: one collection in two with the other cores, to compare; count, marking and whole time in microseconds, without and with */
++__attribute__((visibility("default"))) unsigned mono_bro_gc_sums[2][3]; unsigned mono_bro_gc_now = 1;
++#include <time.h>
+ GC_bool GC_try_to_collect_inner(stop_func)
+ GC_stop_func stop_func;
++{
++    struct timespec a, b; GC_bool r; unsigned us;
++    mono_bro_gc_now = mono_bro_gc_helpers == 2 ? mono_bro_gc[0] & 1 : mono_bro_gc_helpers;
++    clock_gettime(CLOCK_MONOTONIC, &a);
++    r = GC_try_to_collect_timed(stop_func);
++    clock_gettime(CLOCK_MONOTONIC, &b);
++    us = (unsigned)(b.tv_sec - a.tv_sec) * 1000000u + (unsigned)((b.tv_nsec - a.tv_nsec) / 1000);
++    { unsigned *w = mono_bro_gc_sums[mono_bro_gc_now != 0]; w[0]++; w[1] += mono_bro_gc_mark_us; w[2] += us; }
++    mono_bro_gc[0]++; mono_bro_gc[1] += us; if (us > mono_bro_gc[2]) mono_bro_gc[2] = us;
++    return r;
++}
++static GC_bool GC_try_to_collect_timed(GC_stop_func stop_func)
+ {
+ #   ifdef CONDPRINT
+         CLOCK_TYPE start_time, current_time;
+@@ -443,7 +465,12 @@ GC_stop_func stop_func;
+         GC_save_callers(GC_last_stack);
+ #   endif
+     GC_is_full_gc = TRUE;
+-    if (!GC_stopped_mark(stop_func)) {
++    { struct timespec a, b; GC_bool done;
++    clock_gettime(CLOCK_MONOTONIC, &a);
++    done = GC_stopped_mark(stop_func);
++    clock_gettime(CLOCK_MONOTONIC, &b);
++    mono_bro_gc_mark_us = (unsigned)(b.tv_sec - a.tv_sec) * 1000000u + (unsigned)((b.tv_nsec - a.tv_nsec) / 1000);
++    if (!done) {
+       if (!GC_incremental) {
+     	/* We're partially done and have no way to complete or use 	*/
+     	/* current work.  Reestablish invariants as cheaply as		*/
+@@ -453,7 +480,7 @@ GC_stop_func stop_func;
+       } /* else we claim the world is already still consistent.  We'll 	*/
+         /* finish incrementally.					*/
+       return(FALSE);
+-    }
++    } }
+     GC_finish_collection();
+ #   if defined(CONDPRINT)
+       if (GC_print_stats) {
+@@ -1132,6 +1159,9 @@ GC_bool ignore_off_page;
+           }
+       }
+       if (!GC_expand_hp_inner(blocks_to_get)
++        /* PS Vita: before the bare minimum, 512 and 128 KB; a heap full of holes collected again every few objects */
++        && !(needed_blocks < 128 && GC_expand_hp_inner(128))
++        && !(needed_blocks < 32 && GC_expand_hp_inner(32))
+         && !GC_expand_hp_inner(needed_blocks)) {
+       	if (GC_fail_count++ < GC_max_retries) {
+       	    WARN("Out of Memory!  Trying to continue ...\n", 0);
+diff --git a/libgc/include/private/gc_locks.h b/libgc/include/private/gc_locks.h
+index 45fe1f61c..d288c3f65 100644
+--- a/libgc/include/private/gc_locks.h
++++ b/libgc/include/private/gc_locks.h
+@@ -653,6 +653,19 @@
+ #      endif
+ #      define GC_memory_barrier()
+ #     endif
++#     if defined(ARM32)
++#      if !defined(GENERIC_COMPARE_AND_SWAP)
++        inline static GC_bool GC_compare_and_exchange(volatile GC_word *addr,
++						      GC_word old, GC_word new_val)
++        {
++	  GC_word seen, failed;
++	  __asm__ __volatile__("1: ldrex %0, [%2]\n cmp %0, %3\n movne %1, #2\n strexeq %1, %4, [%2]\n cmp %1, #1\n beq 1b"
++	      : "=&r"(seen), "=&r"(failed) : "r"(addr), "r"(old), "r"(new_val) : "cc", "memory");
++	  return failed == 0;
++        }
++#      endif
++       inline static void GC_memory_barrier() { __asm__ __volatile__("dmb" : : : "memory"); }
++#     endif
+ #     if !defined(GENERIC_COMPARE_AND_SWAP)
+         /* Returns the original value of *addr.	*/
+         inline static GC_word GC_atomic_add(volatile GC_word *addr,
+diff --git a/libgc/include/private/gc_priv.h b/libgc/include/private/gc_priv.h
+index e7938335e..776815a98 100644
+--- a/libgc/include/private/gc_priv.h
++++ b/libgc/include/private/gc_priv.h
+@@ -232,10 +232,10 @@ typedef char * ptr_t;	/* A generic pointer to which we can add	*/
+ # ifndef LARGE_CONFIG
+ #   define MINHINCR 16	 /* Minimum heap increment, in blocks of HBLKSIZE  */
+ 			 /* Must be multiple of largest page size.	   */
+-#   define MAXHINCR 2048 /* Maximum heap increment, in blocks              */
++#   define MAXHINCR 512 /* PS Vita: was 2048 */ /* Maximum heap increment, in blocks              */
+ # else
+ #   define MINHINCR 64
+-#   define MAXHINCR 4096
++#   define MAXHINCR 512
+ # endif
+ 
+ # define TIME_LIMIT 50	   /* We try to keep pause times from exceeding	 */
+diff --git a/libgc/include/private/gcconfig.h b/libgc/include/private/gcconfig.h
+index 370922cfb..95457244b 100644
+--- a/libgc/include/private/gcconfig.h
++++ b/libgc/include/private/gcconfig.h
+@@ -26,6 +26,11 @@
+ 
+ # define GCCONFIG_H
+ 
++/* PS Vita: the two other cores help with the marking (BRO_VITA is given by compiler_mono.sh) */
++# if defined(BRO_VITA) && !defined(PARALLEL_MARK)
++#   define PARALLEL_MARK
++# endif
++
+ # ifndef GC_PRIVATE_H
+     /* Fake ptr_t declaration, just to avoid compilation errors.	*/
+     /* This avoids many instances if "ifndef GC_PRIVATE_H" below.	*/
+@@ -2249,6 +2254,10 @@
+ #   define DEFAULT_VDB
+ # endif
+ 
++# ifdef BRO_VITA	/* the marking loop walks 40 MB of objects: Cortex-A9 can fetch ahead */
++#   define PREFETCH(x) __builtin_prefetch((const void *)(x))
++#   define PREFETCH_FOR_WRITE(x) __builtin_prefetch((const void *)(x), 1)
++# endif
+ # ifndef PREFETCH
+ #   define PREFETCH(x)
+ #   define NO_PREFETCH
+diff --git a/libgc/mark.c b/libgc/mark.c
+index 09dfe92af..ede7e0f29 100644
+--- a/libgc/mark.c
++++ b/libgc/mark.c
+@@ -18,6 +18,7 @@
+ 
+ # include <stdio.h>
+ # include "private/gc_pmark.h"
++extern unsigned mono_bro_gc_now;	/* alloc.c */
+ 
+ #if defined(MSWIN32) && defined(__GNUC__)
+ # include <excpt.h>
+@@ -342,7 +343,7 @@ static void alloc_mark_stack();
+ 	      /* Eventually, incremental marking should run		*/
+ 	      /* asynchronously in multiple threads, without grabbing	*/
+ 	      /* the allocation lock.					*/
+-	        if (GC_parallel) {
++	        if (GC_parallel && mono_bro_gc_now) {
+ 		  GC_do_parallel_mark();
+ 		  GC_ASSERT(GC_mark_stack_top < GC_first_nonempty);
+ 		  GC_mark_stack_top = GC_mark_stack - 1;
+diff --git a/libgc/pthread_support.c b/libgc/pthread_support.c
+index 897c4b77c..5194bcfc5 100644
+--- a/libgc/pthread_support.c
++++ b/libgc/pthread_support.c
+@@ -1062,7 +1062,11 @@ void GC_thr_init()
+ 	WARN("GC_get_nprocs() returned %ld\n", GC_nprocs);
+ 	GC_nprocs = 2;
+ #	ifdef PARALLEL_MARK
++#	  ifdef BRO_VITA
++	  GC_nprocs = 3; GC_markers = 3;
++#	  else
+ 	  GC_markers = 1;
++#	  endif
+ #	endif
+       } else {
+ #	ifdef PARALLEL_MARK
+@@ -1071,7 +1075,11 @@ void GC_thr_init()
+ 	    if (markers_string != NULL) {
+ 	      GC_markers = atoi(markers_string);
+ 	    } else {
++#	      ifdef BRO_VITA
++	        GC_nprocs = 3; GC_markers = 3;	/* three cores for a game */
++#	      else
+ 	      GC_markers = GC_nprocs;
++#	      endif
+ 	    }
+           }
+ #	endif
+diff --git a/mono/mini/decompose.c b/mono/mini/decompose.c
+index 457022fb2..2f4d142ff 100644
+--- a/mono/mini/decompose.c
++++ b/mono/mini/decompose.c
+@@ -17,6 +17,37 @@ MonoInst* mono_emit_native_call (MonoCompile *cfg, gconstpointer func, MonoMetho
+ void mini_emit_stobj (MonoCompile *cfg, MonoInst *dest, MonoInst *src, MonoClass *klass, gboolean native);
+ void mini_emit_initobj (MonoCompile *cfg, MonoInst *dest, const guchar *ip, MonoClass *klass);
+ 
++/*
++ * PS Vita: no division instruction on Cortex-A9. The emulation goes through a wrapper ready to raise an exception, longer than the division; it is
++ * only needed for 0 and -1. The other cases are computed directly, these two jump to the wrapper as if it had been called.
++ */
++__attribute__((used, visibility ("hidden"))) gconstpointer bro_div_slow [4];
++__attribute__((used, visibility ("hidden"))) gint32 bro_idiv_c (gint32 a, gint32 b) { return a / b; }
++__attribute__((used, visibility ("hidden"))) gint32 bro_irem_c (gint32 a, gint32 b) { return a % b; }
++__attribute__((used, visibility ("hidden"))) guint32 bro_idiv_un_c (guint32 a, guint32 b) { return a / b; }
++__attribute__((used, visibility ("hidden"))) guint32 bro_irem_un_c (guint32 a, guint32 b) { return a % b; }
++/* jumps only, never a call: an exception must find the compiled method right behind the wrapper */
++#define BRO_DIV(name, slot) \
++	__asm__ (".text\n.arm\n.align 2\n.hidden " #name "\n.global " #name "\n.type " #name ", %function\n" #name ":\n" \
++		"add r3, r1, #1\ncmp r3, #1\nbhi " #name "_c\nldr r3, 1f\n2: add r3, pc, r3\nldr ip, [r3, #" #slot "]\nbx ip\n1: .word bro_div_slow - (2b + 8)\n"); \
++	extern int name (int, int);
++BRO_DIV (bro_idiv, 0)
++BRO_DIV (bro_irem, 4)
++BRO_DIV (bro_idiv_un, 8)
++BRO_DIV (bro_irem_un, 12)
++static gconstpointer
++bro_fast_division (int opcode, MonoJitICallInfo *info)
++{
++	gconstpointer wrapper = mono_icall_get_wrapper (info);
++	switch (opcode) {
++	case OP_IDIV: bro_div_slow [0] = wrapper; return bro_idiv;
++	case OP_IREM: bro_div_slow [1] = wrapper; return bro_irem;
++	case OP_IDIV_UN: bro_div_slow [2] = wrapper; return bro_idiv_un;
++	case OP_IREM_UN: bro_div_slow [3] = wrapper; return bro_irem_un;
++	}
++	return wrapper;
++}
++
+ /*
+  * mono_decompose_opcode:
+  *
+@@ -381,7 +412,7 @@ mono_decompose_opcode (MonoCompile *cfg, MonoInst *ins)
+ 				}
+ 			}
+ 
+-			call = mono_emit_native_call (cfg, mono_icall_get_wrapper (info), info->sig, args);
++			call = mono_emit_native_call (cfg, bro_fast_division (ins->opcode, info), info->sig, args);
+ 			call->dreg = ins->dreg;
+ 
+ 			NULLIFY_INS (ins);
+diff --git a/mono/mini/method-to-ir.c b/mono/mini/method-to-ir.c
+index 7d7309621..04ae0d6a7 100644
+--- a/mono/mini/method-to-ir.c
++++ b/mono/mini/method-to-ir.c
+@@ -2327,6 +2327,7 @@ mono_emit_method_call_full (MonoCompile *cfg, MonoMethod *method, MonoMethodSign
+ 
+ 			if (!method->string_ctor) {
+ 				cfg->flags |= MONO_CFG_HAS_CHECK_THIS;
++				MONO_EMIT_NULL_CHECK (cfg, this_reg);	/* BRO_VITA: reading address 0 ends the game here, there is no signal to catch */
+ 				MONO_EMIT_NEW_UNALU (cfg, OP_CHECK_THIS, -1, this_reg);
+ 				MONO_EMIT_NEW_UNALU (cfg, OP_NOT_NULL, -1, this_reg);
+ 			}
+@@ -2345,6 +2346,7 @@ mono_emit_method_call_full (MonoCompile *cfg, MonoMethod *method, MonoMethodSign
+ 			 * But first we need to ensure it's not a null reference.
+ 			 */
+ 			cfg->flags |= MONO_CFG_HAS_CHECK_THIS;
++			MONO_EMIT_NULL_CHECK (cfg, this_reg);	/* BRO_VITA: reading address 0 ends the game here, there is no signal to catch */
+ 			MONO_EMIT_NEW_UNALU (cfg, OP_CHECK_THIS, -1, this_reg);
+ 			MONO_EMIT_NEW_UNALU (cfg, OP_NOT_NULL, -1, this_reg);
+ 
+@@ -3842,11 +3844,92 @@ should_insert_brekpoint (MonoMethod *method) {
+ 	}
+ }
+ 
++/*
++ * PS Vita: new System.Random (seed) fills a table with 330 remainders, each one a call to an emulated division on ARM. Broforce makes four per
++ * block, 15000 for a level. Same table, computed here (mcs/class/corlib/System/Random.cs).
++ */
++static int bro_random_fields [3];
++static gboolean
++bro_is_random_ctor (MonoMethod *m)
++{
++	static MonoMethod *known;
++	if (known)
++		return m == known;
++	if (m->klass->image == mono_defaults.corlib && !strcmp (m->klass->name, "Random") && !strcmp (m->klass->name_space, "System") && !strcmp (m->name, ".ctor")
++		&& mono_method_signature (m)->param_count == 1) {
++		static const char *const names [3] = { "inext", "inextp", "SeedArray" };
++		int i;
++		for (i = 0; i < 3; i++) {
++			MonoClassField *f = mono_class_get_field_from_name (m->klass, names [i]);
++			if (!f)
++				return FALSE;
++			bro_random_fields [i] = f->offset;
++		}
++		known = m;
++		return TRUE;
++	}
++	return FALSE;
++}
++static void
++bro_random_ctor (MonoObject *self, gint32 seed)
++{
++	MonoArray *table = mono_array_new (mono_domain_get (), mono_defaults.int32_class, 56);
++	gint32 *t = (gint32 *) mono_array_addr (table, gint32, 0);
++	guint32 mj = 161803398u - (seed < 0 ? 0u - (guint32) seed : (guint32) seed), mk = 1;
++	int i, k;
++	t [55] = (gint32) mj;
++	for (i = 1; i < 55; i++) {
++		int ii = (21 * i) % 55;
++		t [ii] = (gint32) mk;
++		mk = mj - mk;
++		if ((gint32) mk < 0)
++			mk += 0x7fffffffu;
++		mj = (guint32) t [ii];
++	}
++	for (k = 1; k < 5; k++)
++		for (i = 1; i < 56; i++) {
++			int from = i + 30;
++			guint32 v = (guint32) t [i] - (guint32) t [1 + (from >= 55 ? from - 55 : from)];
++			t [i] = (gint32) v < 0 ? (gint32) (v + 0x7fffffffu) : (gint32) v;
++		}
++	*(MonoArray **) ((char *) self + bro_random_fields [2]) = table;
++	*(gint32 *) ((char *) self + bro_random_fields [0]) = 0;
++	*(gint32 *) ((char *) self + bro_random_fields [1]) = 31;
++}
++
++/*
++ * PS Vita: "unityObject == null", "!= null" and "if (unityObject)" are everywhere in the scripts, each one four nested calls in
++ * UnityEngine.Object (operator, CompareBaseObjects, IsNativeObjectAlive, GetCachedPtr). Same answers in one small native function.
++ * m_CachedPtr is the first field of UnityEngine.Object.
++ */
++typedef struct { MonoObject object; gpointer cached; } BroUnityObject;
++#define BRO_DEAD(o) (!(o) || !((BroUnityObject *) (o))->cached)
++static int bro_unity_equal (gpointer a, gpointer b) { return !b ? BRO_DEAD (a) : !a ? !((BroUnityObject *) b)->cached : a == b; }
++static int bro_unity_differ (gpointer a, gpointer b) { return !bro_unity_equal (a, b); }
++static int bro_unity_exists (gpointer a) { return !BRO_DEAD (a); }
++
+ static MonoInst*
+ mini_emit_inst_for_method (MonoCompile *cfg, MonoMethod *cmethod, MonoMethodSignature *fsig, MonoInst **args)
+ {
+ 	MonoInst *ins = NULL;
+ 	
++	if (cmethod->name [0] == 'o' && cmethod->name [1] == 'p' && cmethod->name [2] == '_' && !strcmp (cmethod->klass->name, "Object") && !strcmp (cmethod->klass->name_space, "UnityEngine")) {
++		static int usable = -1;
++		gconstpointer func = NULL;
++		if (usable < 0) {
++			MonoClassField *f = mono_class_get_field_from_name (cmethod->klass, "m_CachedPtr");
++			usable = f && f->offset == G_STRUCT_OFFSET (BroUnityObject, cached) && !g_getenv ("BRO_NO_SHORTCUT");
++		}
++		if (usable && !strcmp (cmethod->name, "op_Equality") && fsig->param_count == 2)
++			func = bro_unity_equal;
++		else if (usable && !strcmp (cmethod->name, "op_Inequality") && fsig->param_count == 2)
++			func = bro_unity_differ;
++		else if (usable && !strcmp (cmethod->name, "op_Implicit") && fsig->param_count == 1)
++			func = bro_unity_exists;
++		if (func)
++			return mono_emit_native_call (cfg, func, fsig, args);
++	}
++
+ 	static MonoClass *runtime_helpers_class = NULL;
+ 	if (! runtime_helpers_class)
+ 		runtime_helpers_class = mono_class_from_name (mono_defaults.corlib,
+@@ -5846,6 +5929,7 @@ mono_method_to_ir (MonoCompile *cfg, MonoMethod *method, MonoBasicBlock *start_b
+ 		NEW_ARGLOAD (cfg, arg_ins, 0);
+ 		MONO_ADD_INS (cfg->cbb, arg_ins);
+ 		cfg->flags |= MONO_CFG_HAS_CHECK_THIS;
++		MONO_EMIT_NULL_CHECK (cfg, arg_ins->dreg);	/* BRO_VITA: reading address 0 ends the game here, there is no signal to catch */
+ 		MONO_EMIT_NEW_UNALU (cfg, OP_CHECK_THIS, -1, arg_ins->dreg);
+ 		MONO_EMIT_NEW_UNALU (cfg, OP_NOT_NULL, -1, arg_ins->dreg);
+ 	}
+@@ -7909,7 +7993,9 @@ mono_method_to_ir (MonoCompile *cfg, MonoMethod *method, MonoBasicBlock *start_b
+ 				if (cmethod->klass->marshalbyref)
+ 					callvirt_this_arg = sp [0];
+ 
+-				if ((cfg->opt & MONO_OPT_INLINE) && cmethod && !context_used && !vtable_arg &&
++				if (bro_is_random_ctor (cmethod) && !callvirt_this_arg && !g_getenv ("BRO_NO_SHORTCUT")) {
++					mono_emit_native_call (cfg, bro_random_ctor, fsig, sp);
++				} else if ((cfg->opt & MONO_OPT_INLINE) && cmethod && !context_used && !vtable_arg &&
+ 				    mono_method_check_inlining (cfg, cmethod) &&
+ 				    !mono_class_is_subclass_of (cmethod->klass, mono_defaults.exception_class, FALSE) &&
+ 				    !g_list_find (dont_inline, cmethod)) {
+diff --git a/mono/mini/mini-arm.c b/mono/mini/mini-arm.c
+index d0b30573e..feb004645 100644
+--- a/mono/mini/mini-arm.c
++++ b/mono/mini/mini-arm.c
+@@ -706,7 +706,9 @@ mono_arch_flush_icache (guint8 *code, gint size)
+ 	// nothing to do when we're cross compiling as we are not going to execute
+ 	// the generated code, thus no cache flush is required.
+ #else
+-#if __APPLE__
++#if defined(BRO_VITA)
++	{ extern void bro_flush_icache (void *, int); bro_flush_icache (code, size); }
++#elif __APPLE__
+ 	sys_icache_invalidate (code, size);
+ #elif __GNUC_PREREQ(4, 1)
+ 	__clear_cache (code, code + size);
+@@ -1879,10 +1881,13 @@ mono_arch_instrument_prolog (MonoCompile *cfg, void *func, void *p, gboolean ena
+ {
+ 	guchar *code = p;
+ 
++	/* PS Vita: arguments may still be in their registers */
++	ARM_PUSH (code, 0x500f);
+ 	code = mono_arm_emit_load_imm (code, ARMREG_R0, (guint32)cfg->method);
+ 	ARM_MOV_REG_IMM8 (code, ARMREG_R1, 0); /* NULL ebp for now */
+ 	code = mono_arm_emit_load_imm (code, ARMREG_R2, (guint32)func);
+ 	code = emit_call_reg (code, ARMREG_R2);
++	ARM_POP (code, 0x500f);
+ 	return code;
+ }
+ 
+@@ -1899,6 +1904,7 @@ mono_arch_instrument_epilog_full (MonoCompile *cfg, void *func, void *p, gboolea
+ {
+ 	guchar *code = p;
+ 	int save_mode = SAVE_NONE;
++	if (!enable_arguments) return mono_arch_instrument_prolog (cfg, func, p, FALSE);
+ 	int offset;
+ 	MonoMethod *method = cfg->method;
+ 	int rtype = mini_type_get_underlying_type (cfg->generic_sharing_context, mono_method_signature (method)->ret)->type;
+@@ -4406,7 +4412,7 @@ mono_arch_emit_prolog (MonoCompile *cfg)
+ 		tracing = 1;
+ 
+ 	sig = mono_method_signature (method);
+-	cfg->code_size = 256 + sig->param_count * 20;
++	cfg->code_size = (cfg->prof_options ? 2048 : 256) + sig->param_count * 20;
+ 	code = cfg->native_code = g_malloc (cfg->code_size);
+ 
+ 	mono_emit_unwind_op_def_cfa (cfg, code, ARMREG_SP, 0);
+diff --git a/mono/mini/mini.c b/mono/mini/mini.c
+index 3e94ab5a5..11bfae013 100644
+--- a/mono/mini/mini.c
++++ b/mono/mini/mini.c
+@@ -68,6 +68,8 @@
+ #include "debugger-agent.h"
+ 
+ static gpointer mono_jit_compile_method_with_opt (MonoMethod *method, guint32 opt, MonoException **ex);
++/* PS Vita: for the loader, which times the compilation */
++__attribute__((visibility("default"))) void *mono_bro_compile = (void *) mono_jit_compile_method_with_opt;
+ 
+ /* helper methods signature */
+ /* FIXME: Make these static again */
+@@ -3187,6 +3189,7 @@ mono_codegen (MonoCompile *cfg)
+ 			cfg->epilog_begin = cfg->code_len;
+ 
+ 			if (cfg->prof_options & MONO_PROFILE_ENTER_LEAVE) {
++				while (cfg->code_len + 128 > cfg->code_size) { cfg->code_size *= 2; cfg->native_code = g_realloc (cfg->native_code, cfg->code_size); }
+ 				code = cfg->native_code + cfg->code_len;
+ 				code = mono_arch_instrument_epilog (cfg, mono_profiler_method_leave, code, FALSE);
+ 				cfg->code_len = code - cfg->native_code;
+@@ -4713,6 +4716,22 @@ typedef struct {
+ 	MonoClass *ret_box_class;
+ } RuntimeInvokeInfo;
+ 
++/* BRO_VITA: what mono_jit_runtime_invoke looks up under a lock at each call, once it is known; the loader keeps it for the scripts called at every image */
++gboolean
++mono_bro_invoke_info (MonoMethod *method, gpointer *invoke, gpointer *code)
++{
++	MonoDomain *domain = mono_domain_get ();
++	RuntimeInvokeInfo *info;
++	mono_domain_lock (domain);
++	info = g_hash_table_lookup (domain_jit_info (domain)->runtime_invoke_hash, method);
++	mono_domain_unlock (domain);
++	if (!info || info->dyn_call_info || !info->runtime_invoke || !info->compiled_method)
++		return FALSE;
++	*invoke = info->runtime_invoke;
++	*code = info->compiled_method;
++	return TRUE;
++}
++
+ /**
+  * mono_jit_runtime_invoke:
+  * @method: the method to invoke
