@@ -213,7 +213,7 @@ It should, but I haven't been able to try it yet.
 - [vitaGL](https://github.com/Rinnegatamante/vitaGL), [kubridge](https://github.com/bythos14/kubridge) and [Vita3K](https://github.com/Vita3K/Vita3K)
 - **wild1walker** ([portmaster-unity](https://github.com/ktgkevin28-prog/portmaster-unity)), **Ronax** ([Portmaster_Broforce](https://github.com/ronaxdevil/Portmaster_Broforce)) and **Gustavo Belmante Ribeiro** ([BroforceAndroid](https://github.com/BelmanteGu/BroforceAndroid)), for their open source Unity and Broforce work
 - 3D model: "PS Vita Slim Model PCH-2000" by MadeByYeshe on Sketchfab, CC BY 4.0
-- Developed with a lot of help from Claude Code
+- Developed with help from Claude Code
 
 ## Legal
 
