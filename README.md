@@ -8,8 +8,10 @@
 
 An unofficial, fan-made native port. No streaming, no cloud.
 
+### [⬇ Download the latest release](https://github.com/kygol304/broforce-vita/releases/latest)
+
 ![Platform](https://img.shields.io/badge/platform-PS%20Vita%20%7C%20PS%20TV-blue)
-![Status](https://img.shields.io/badge/status-work%20in%20progress-orange)
+[![Release](https://img.shields.io/github/v/release/kygol304/broforce-vita?color=orange)](https://github.com/kygol304/broforce-vita/releases/latest)
 ![Game](https://img.shields.io/badge/game-not%20included-red)
 [![Trailer](https://img.shields.io/badge/trailer-YouTube-FF0000?logo=youtube)](https://www.youtube.com/watch?v=o9kAfuu79Ug)
 
@@ -96,19 +98,12 @@ ur0:tai/kubridge.skprx
 
 ### 1. Convert your game
 
-[Download this repository](../../archive/refs/heads/main.zip), extract it, then run:
+Download the zip for your PC and extract it. It contains the converter and the VPK:
 
-**Linux**
-
-```bash
-sh convert.sh
-```
-
-**Windows**
-
-```bat
-convert.bat
-```
+| Your PC | Download | Then |
+|---|---|---|
+| **Windows** | [broforce-vita-windows.zip](https://github.com/kygol304/broforce-vita/releases/latest/download/broforce-vita-windows.zip) | double-click `convert.bat` |
+| **Linux** | [broforce-vita-linux.zip](https://github.com/kygol304/broforce-vita/releases/latest/download/broforce-vita-linux.zip) | run `sh convert.sh` in the folder |
 
 It finds the game in your Steam library. If it doesn't, give it the folder: `sh convert.sh "/path/to/Broforce"` or `convert.bat "C:\path\to\Broforce"`.
 
@@ -120,7 +115,7 @@ In VitaShell, press SELECT to start USB or FTP. Copy the folder `output/ux0/data
 
 ### 3. Install the VPK
 
-Copy `broforce.vpk` to the console, open it with VitaShell and accept. Then start Broforce from the home screen.
+Copy `broforce.vpk` (it is in the zip, next to the converter) to the console, open it with VitaShell and accept. Then start Broforce from the home screen.
 
 The first launch and the first levels are slower: the console compiles the shaders once and keeps them.
 
