@@ -147,7 +147,6 @@ Steam installs the Windows version, which cannot be converted. To get the Linux 
 | Square | Shoot, join the game on the "Join Game" screen |
 | Circle / Triangle | Special attack and other actions |
 | Start | Pause |
-| Start + Select, held for 2 seconds | Quit the game cleanly |
 
 ## Saves and logs
 
