@@ -62,7 +62,7 @@ The game runs on a real PS TV. It has **not been tested on a handheld PS Vita ye
 | Local multiplayer | ❔ Untested |
 | Online play | ❌ Turned off |
 | Converter for your own copy, on Linux | ✅ |
-| Converter on Windows | ✅ Tested through Wine, not on a real Windows PC yet |
+| Converter on Windows | ✅ Tested on a clean Windows 10: same files as on Linux |
 
 **Performance.** The goal is a stable 30 FPS. In the last session measured on a PS TV, about 7 frames out of 10 were on time for 30 FPS. Heavy fights dropped to 21–25 FPS. Newer builds try to smooth out those moments, but have only been checked in the emulator so far.
 
@@ -77,7 +77,7 @@ One command on your PC, one folder to copy, one VPK to install.
 **On your PC** (Linux or Windows, 64-bit)
 
 - Your own copy of Broforce on Steam, in its **Linux version** (on Windows, see [below](#on-windows-get-the-linux-version-of-the-game))
-- [Python](https://www.python.org/downloads/) 3.11 or newer. On Windows, tick "Add python.exe to PATH" when you install it
+- Linux only: Python 3.11 to 3.14. On Windows there is nothing to install, the converter brings its own Python
 - 2 GB of free disk space and an Internet connection
 
 **On your console**

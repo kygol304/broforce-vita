@@ -3,6 +3,9 @@ Usage: convert_data.py <source> <output> [max side]. The source is never modifie
 - platform 13 (Android); shaders GLCore -> GLES2; BC7 and RGBA32 -> DXT1 or DXT5 (RGBA4444 if a side is not a multiple of 4); BC6H -> RGBA32."""
 import sys, os, json, collections
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+try: import astc_encoder
+except ImportError:      # a clean Windows has no msvcp140.dll. The game has no ASTC picture, but without this module UnityPy decodes nothing
+    import types; sys.modules["astc_encoder"] = types.ModuleType("astc_encoder")
 import ctypes, numpy as np, UnityPy, blob_shader
 from PIL import Image
 from UnityPy.files import SerializedFile, BundleFile
@@ -132,6 +135,7 @@ if bundle:
     for nom in [n for n in bundle.files if n.endswith(".resS")]: del bundle.files[nom]
 os.makedirs(os.path.dirname(dst), exist_ok=True)
 open(dst, "wb").write(bundle.save(packer="lz4") if bundle else rac.save())
+if st["tex_echec"]: sys.exit("%d pictures could not be converted" % st["tex_echec"])      # never deliver a game that is too big for the console
 # read it again
 e2 = UnityPy.load(dst); fm = collections.Counter(); mauvais = 0
 for o in e2.objects:
