@@ -172,7 +172,9 @@ def assemble(w, unity, out):
     def tree(root):
         for r, _, fs in os.walk(root):
             for f in fs: p = os.path.join(r, f); yield p, os.path.relpath(p, root).replace(os.sep, "/")
-    for p, rel in tree(os.path.join(g, "Mono", "etc")): ent[D + "Managed/etc/" + rel] = p; put(p, D + "Managed/etc/" + rel)      # Mono opens them outside the archive
+    for p, rel in tree(os.path.join(g, "Mono", "etc")):
+        if "Browsers/" in rel: continue      # for web servers only, and some consoles refuse to copy Compat.browser
+        ent[D + "Managed/etc/" + rel] = p; put(p, D + "Managed/etc/" + rel)      # Mono opens them outside the archive
     for p, rel in tree(os.path.join(g, "StreamingAssets")):
         c = os.path.join(d, "StreamingAssets", *rel.split("/")); put(c if os.path.exists(c) else p, "Game_Data/StreamingAssets/" + rel)
         if rel.endswith(".assetbundle") and not os.path.exists(c): raise Stop("Not converted: " + rel)

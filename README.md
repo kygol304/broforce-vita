@@ -49,7 +49,7 @@ An unofficial, fan-made native port. No streaming, no cloud.
 
 ## Status
 
-The game runs on a real PS TV. It has **not been tested on a handheld PS Vita yet**.
+The game runs on a real PS TV, and a player reports that it runs on a **handheld PS Vita 2000** too, with a few freezes that are [being looked into](https://github.com/kygol304/broforce-vita/issues/1).
 
 | | |
 |---|---|
@@ -58,7 +58,7 @@ The game runs on a real PS TV. It has **not been tested on a handheld PS Vita ye
 | The bros, their weapons and special attacks | ✅ |
 | Saves, sound, menus, controller | ✅ |
 | Stable 30 FPS | 🚧 Not yet |
-| Handheld PS Vita | ❔ Untested |
+| Handheld PS Vita | 🚧 Runs on a PS Vita 2000, some freezes reported |
 | Local multiplayer | ❔ Untested |
 | Online play | ❌ Turned off |
 | Converter for your own copy, on Linux | ✅ |
@@ -198,7 +198,7 @@ No. Buy it, it's great: [Broforce on Steam](https://store.steampowered.com/app/2
 No. Everything runs on the console.
 
 **Does it work on a handheld Vita?**
-It should, but I haven't been able to try it yet.
+Yes: a player runs it on a PS Vita 2000 with firmware 3.60. They also had a few freezes, whose cause is not known yet. I only have a PS TV, so reports are welcome: open an issue and attach `ux0:data/broforce/log.txt`.
 
 ## Credits
 

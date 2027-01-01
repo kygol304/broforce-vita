@@ -9,6 +9,7 @@
  */
 
 #include "utils/init.h"
+#include <psp2/kernel/modulemgr.h>
 #include <psp2/kernel/rng.h>
 #include <psp2/power.h>
 
@@ -91,6 +92,11 @@ static void create_fake_proc_files(void) {
 void soloader_init_all(void) {
     logger_init();
 
+    {   /* for the reports: which console is it? */
+        SceKernelSystemSwVersion fw; memset(&fw, 0, sizeof fw); fw.size = sizeof fw;
+        int got = sceKernelGetSystemSwVersion(&fw);
+        l_info("console: %s, system %s", sceKernelGetModel() == 0x20000 ? "PS TV" : "PS Vita", got >= 0 ? fw.versionString : "unknown");
+    }
     scePowerSetArmClockFrequency(444);
     scePowerSetBusClockFrequency(222);
     scePowerSetGpuClockFrequency(222);

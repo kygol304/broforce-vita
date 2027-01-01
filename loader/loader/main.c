@@ -238,6 +238,9 @@ int main(int argc, char **argv) {
         { extern void chrono_frame(unsigned); chrono_frame(frames); }
 #endif
         { extern void cameras_frame(void), level_watch(void), merge_frame(void), loadtime_frame(void), precompile_frame(void); { extern void quick_frame(void); quick_frame(); } loadtime_frame(); precompile_frame(); cameras_frame(); level_watch(); merge_frame(); extern void idle_no_keyboard(void), idle_better_hash(void); idle_no_keyboard(); idle_better_hash(); { extern void shortcuts_frame(void); shortcuts_frame(); } extern void physics_step_frame(void), frame_rate_frame(void), rays_frame(void); rays_frame(); physics_step_frame(); frame_rate_frame(); }
+#ifdef BRO_RESTART
+        { static unsigned in; static int times; in = strcmp(scene_name, "Test Evan2") ? 0 : in + 1; if (in == BRO_RESTART + 60 && times < 2) { extern void scenelog_restart(void); times++; scenelog_restart(); } }
+#endif
 #ifdef BRO_ARCADE
         { static unsigned in; static int done; in = strcmp(scene_name, "MainMenu") ? 0 : in + 1; if (!done && in == 200) { extern void scenelog_arcade(void); scenelog_arcade(); done = 1; } }
 #endif

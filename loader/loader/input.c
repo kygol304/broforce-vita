@@ -82,6 +82,10 @@ static int read_pad(int i, SceCtrlData *c) {
         if ((r >> 8) % 100 < 65 && b < 18) c->buttons |= SCE_CTRL_CROSS;
         if ((r >> 16) % 100 < 60) c->buttons |= SCE_CTRL_SQUARE;
         else if (b > 10 && b < 16) c->buttons |= (r >> 24) & 3 ? SCE_CTRL_CIRCLE : SCE_CTRL_TRIANGLE;
+#ifdef BRO_RESTART
+        { static unsigned from, last, times; if (!from || f > last + 30) { from = f; times++; } last = f; unsigned n = f - from; c->lx = 128 + (n % 400 < 200 ? 127 : -128);
+          if (n >= BRO_RESTART - 5) { if (times <= 2 && n < BRO_RESTART + 200) { c->lx = c->ly = 128; c->buttons = n < BRO_RESTART ? SCE_CTRL_START : 0; } } }      /* pause, then restart from there (main.c), twice */
+#endif
 #ifdef BRO_VERIF
         if (f % 900 >= 600 && f % 900 < 706) { c->lx = c->ly = 128; c->buttons = f % 900 < 605 || f % 900 >= 700 ? SCE_CTRL_START : 0; }      /* the pause menu, 95 images */
 #endif

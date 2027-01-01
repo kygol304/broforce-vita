@@ -116,6 +116,15 @@ void scenelog_enter_mission(void) {
     M(fi, "mono_runtime_invoke")(mt, NULL, arg, &exc);
     if (exc) l_warn("mission test: exception");
 }
+#ifdef BRO_RESTART
+/* What "restart level" of the pause menu does, without going through the menu. */
+void scenelog_restart(void) {
+    typedef void *(*fv)(void *); typedef void *(*fcn)(void *, const char *, const char *); typedef void *(*fm)(void *, const char *, int); typedef void *(*fi)(void *, void *, void **, void **);
+    void *img = M(fv, "mono_image_loaded")("Assembly-CSharp"), *k = img ? M(fcn, "mono_class_from_name")(img, "", "GameModeController") : NULL, *m = k ? M(fm, "mono_class_get_method_from_name")(k, "RestartLevel", 0) : NULL, *exc = NULL;
+    if (m) M(fi, "mono_runtime_invoke")(m, NULL, NULL, &exc);
+    l_info("restart test: %s%s", m ? "asked" : "not found", exc ? ", exception" : "");
+}
+#endif
 #ifdef BRO_ARCADE
 /* The arcade campaign: chosen in the main menu as a player would. */
 void scenelog_arcade(void) {

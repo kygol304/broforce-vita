@@ -33,7 +33,7 @@ static want *g_want; static unsigned g_wants, g_next;
 volatile float merge_view[5];                                    /* left, bottom, right, top of the main camera, and 1 once known */
 int merge_off;                                                   /* for the comparison of profile.c */
 static struct { uint32_t r, until, times; } g_mover[256];
-static unsigned n_built, n_dead, n_moved, n_far, n_failed, t_check, t_survey, t_build;
+static unsigned n_built, n_dead, n_moved, n_far, n_failed, n_off, n_woken, t_check, t_survey, t_build;
 
 /* meshes written by the game since the last image (UVs of a sprite, mostly) */
 /* One piece in THIRDS is compared in each image (all of them: 1.2 to 2.2 ms per image on the console): each share has its own list of what was written since its last turn. */
@@ -80,6 +80,8 @@ static void show(const scene *s, piece *p, int tiles) {
     for (unsigned i = 0; i < p->n; i++) { int h = place(s, p->t[i].r); if (h >= 0) { if (tiles) s->node[h * 8 + 3] &= ~HIDDEN; else s->node[h * 8 + 3] |= HIDDEN; } }
     if (((uint32_t *) p->go_object)[2]) U(void (*)(uint32_t, int), 0x5fa89c)(p->mr, !tiles);       /* Renderer::SetEnabled */
 }
+/* Is the piece itself in Unity's list? Not when its object was switched off. */
+static int drawn(const piece *p) { return ((uint32_t *) p->go_object)[2] && *(const int *) (uintptr_t) (p->mr + 304) != -1; }
 static unsigned slot(uint32_t r) { return (r >> 4) * 2654435761u >> 21; }
 static known *look(known *k, uint32_t r) { unsigned h = slot(r); for (int i = 0; i < 64; i++, h = (h + 1) % TABLE) if (k[h].t.r == r || !k[h].t.r) return &k[h]; return NULL; }
 static void apart(const scene *s, piece *p) {
@@ -223,6 +225,13 @@ static int build(const scene *s) {
         U(void (*)(uint32_t, int), 0x5f9980)(p->mr, 1); U(void (*)(uint32_t, uint32_t, int), 0x5fab34)(p->mr, w->mat, 0);
         p->n = m; p->cx = w->cx; p->cy = w->cy; p->live = 1; p->transparent = see_through;
         show(s, p, 0);
+        if (!drawn(p)) {
+            /* The pause switches off every object of the game, these included, and leaving it by "restart level" or "return to map" never switches them on again:
+             * the objects of the level are made anew, but these outlive it, and the scenery stayed invisible until the game was closed. */
+            int one = 1; void *b[1] = { &one }; call(k_go, "SetActive", 1, p->go_object, b); n_woken++;
+            scene now;
+            if (!drawn(p) && the_scene(&now)) { static int said; if (said++ < 5) l_warn("merge: a piece cannot be shown, left as tiles"); n_failed++; show(&now, p, 1); p->live = 0; for (unsigned i = 0; i < m; i++) moves(p->t[i].r); return 1; }
+        }
         n_built++;
         return 1;
     }
@@ -250,6 +259,7 @@ void merge_frame(void) {
             if (c == 1) n_dead++; else { n_moved++; moves(p->t[k].r); }
             bad = 1;
         }
+        if (!bad && !off && !drawn(p)) { bad = 1; n_off++; }         /* switched off by somebody: back to the tiles */
         float x = (p->cx + 0.5f) * CELL, y = (p->cy + 0.5f) * CELL;
         if (!bad && (x < merge_view[0] - 3 * CELL || x > merge_view[2] + 3 * CELL || y < merge_view[1] - 3 * CELL || y > merge_view[3] + 3 * CELL)) { bad = 1; n_far++; }
         if (bad) apart(&s, p); else live++, tiles += p->n;
@@ -261,7 +271,7 @@ void merge_frame(void) {
     }
     memset(&g_w[g_turn], 0, sizeof g_w[0]); g_turn = (g_turn + 1) % THIRDS;
     if (pthr_frames % 300 == 0) {
-        l_info("merge: %u objects in %u pieces; since last time %u made, %u failed, taken apart: %u gone, %u changed, %u far; us per image: check %u, look %u, make %u", tiles, live, n_built, n_failed, n_dead, n_moved, n_far, t_check / 300, t_survey / 300, t_build / 300);
-        n_built = n_failed = n_dead = n_moved = n_far = t_check = t_survey = t_build = 0;
+        l_info("merge: %u objects in %u pieces; since last time %u made, %u failed, taken apart: %u gone, %u changed, %u far, %u switched off; %u switched on again; us per image: check %u, look %u, make %u", tiles, live, n_built, n_failed, n_dead, n_moved, n_far, n_off, n_woken, t_check / 300, t_survey / 300, t_build / 300);
+        n_built = n_failed = n_dead = n_moved = n_far = n_off = n_woken = t_check = t_survey = t_build = 0;
     }
 }
