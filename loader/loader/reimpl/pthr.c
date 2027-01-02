@@ -889,8 +889,12 @@ static void dump_stacks(void) {
         uintptr_t sp = t->parked && t->sp ? (uintptr_t) t->sp : 0;
         if (!sp)                 /* running: start at the deepest word used so far */
             for (sp = (uintptr_t) t->stack_base; sp < end && !*(uint32_t *) sp; sp += 4) { }
-        char line[420];
+        char line[520];
         int n = snprintf(line, sizeof(line), "freeze: thread 0x%x (%s) %s", (unsigned) t->tid, t->name, t->parked ? "waiting" : "running");
+        SceKernelThreadInfo info; memset(&info, 0, sizeof info); info.size = sizeof info;
+        if (!t->parked && sceKernelGetThreadInfo(t->tid, &info) >= 0)       /* really turning, or waiting inside the system? the time it ran tells, from one report to the next */
+            n += snprintf(line + n, sizeof(line) - n, " [status %x, wait %x on %x, priority %x, core %d, ran %u ms]", (unsigned) info.status, (unsigned) info.waitType, (unsigned) info.waitId,
+                          (unsigned) info.currentPriority, (int) info.lastExecutedCpuId, (unsigned) (info.runClocks / 1000));
         int k = 0;
         for (uintptr_t a = sp & ~3u; a + 4 <= end && k < 32; a += 4)
             if (is_return(*(uint32_t *) a)) { n += snprintf(line + n, sizeof(line) - n, " %08x", (unsigned) *(uint32_t *) a); k++; }

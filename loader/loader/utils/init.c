@@ -95,7 +95,7 @@ void soloader_init_all(void) {
     {   /* for the reports: which console is it? */
         SceKernelSystemSwVersion fw; memset(&fw, 0, sizeof fw); fw.size = sizeof fw;
         int got = sceKernelGetSystemSwVersion(&fw);
-        l_info("console: %s, system %s", sceKernelGetModel() == 0x20000 ? "PS TV" : "PS Vita", got >= 0 ? fw.versionString : "unknown");
+        l_info("version 1.0.3, console: %s, system %s", sceKernelGetModel() == 0x20000 ? "PS TV" : "PS Vita", got >= 0 ? fw.versionString : "unknown");
     }
     scePowerSetArmClockFrequency(444);
     scePowerSetBusClockFrequency(222);

@@ -771,7 +771,6 @@ int hide_test;                          /* measuring only: without the blocks */
 typedef struct { volatile uint32_t frame; uint32_t from, to, n; const uint32_t *nodes; uint32_t at[REST]; } rest;
 volatile uint32_t layers_present;         /* of the objects the merged camera does not show */
 static rest g_rest[8];
-static volatile int g_rest_lock;
 #ifdef BRO_AUTOPAD
 static const uint32_t *g_nodes;
 #endif
@@ -794,6 +793,9 @@ void small_log(void) {
     memset(g_small, 0, sizeof g_small);
 }
 #endif
+#ifdef BRO_AUTOPAD
+volatile int cull_in, cull_most; unsigned cull_by[4];
+#endif
 static void cull_step1(const uint8_t *params, const uint32_t *nodes, uint32_t from, uint32_t to, uint32_t *list) {
     int (*visible)(const uint32_t *, const uint8_t *) = (int (*)(const uint32_t *, const uint8_t *)) (so_mod_unity.load_addr + 0x467984u);
     uint32_t layers = *(const uint32_t *) (params + 0xc4), *out = (uint32_t *) (uintptr_t) list[0], n = 0, frame = pthr_frames | 0x80000000u;
@@ -801,10 +803,9 @@ static void cull_step1(const uint8_t *params, const uint32_t *nodes, uint32_t fr
     rest *r = NULL;
     if (hide_test && layers == wide) layers &= ~(1u << 0 | 1u << 8 | 1u << 15 | 1u << 16 | 1u << 25);
     if (layers == wide) {
-        while (__sync_lock_test_and_set(&g_rest_lock, 1)) ;
-        for (int i = 0; i < 8 && !r; i++) if (g_rest[i].frame != frame && g_rest[i].frame != 1) r = &g_rest[i];
-        if (r) r->frame = 1;                                      /* being filled */
-        __sync_lock_release(&g_rest_lock);
+        /* No lock here: four threads do these jobs (game, drawing, two helpers) on three cores, and the Vita never cuts a thread off for one of the same
+         * or of a lower priority. With a loop around a lock, the one that held it could be put aside while the three others turned for ever. */
+        for (int i = 0; i < 8 && !r; i++) { uint32_t f = g_rest[i].frame; if (f != frame && f != 1 && __sync_bool_compare_and_swap(&g_rest[i].frame, f, 1)) r = &g_rest[i]; }      /* 1: being filled */
         if (r) { r->from = from; r->to = to; r->nodes = nodes; r->n = 0; }
     } else if (!(layers & wide & ~32u)) {                          /* layer 5: signs of the characters and part of the score display, shown by both */
         for (int i = 0; i < 8; i++) if (g_rest[i].frame == frame && g_rest[i].from == from && g_rest[i].to == to && g_rest[i].nodes == nodes) { r = &g_rest[i]; break; }
@@ -819,6 +820,9 @@ static void cull_step1(const uint8_t *params, const uint32_t *nodes, uint32_t fr
     }
 #ifdef BRO_AUTOPAD
     g_nodes = nodes;
+#endif
+#ifdef BRO_AUTOPAD
+    { extern volatile int cull_in, cull_most; int k = __sync_add_and_fetch(&cull_in, 1); if (k > cull_most) cull_most = k; }
 #endif
     const uint32_t *p = nodes + from * 8;
     uint32_t m = 0, others = 0;
@@ -850,6 +854,11 @@ static void cull_step1(const uint8_t *params, const uint32_t *nodes, uint32_t fr
     }
 #endif
     if (r) { r->n = m; __sync_synchronize(); r->frame = m <= REST ? frame : 0; }
+#ifdef BRO_AUTOPAD
+    { extern volatile int cull_in, cull_most; extern unsigned cull_by[4]; int t = sceKernelGetThreadId(); static int a, n; __sync_fetch_and_sub(&cull_in, 1);      /* measuring only: who does these jobs, how many at once? */
+      if (t == g_draw_thread) cull_by[0]++; else if (t == g_gl_worker) cull_by[1]++; else { if (!a) a = t; cull_by[t == a ? 2 : 3]++; }
+      extern unsigned relaxed, relaxed_slept; if (++n % 500 == 0) l_info("cull: by the game %u, by the drawing thread %u, by the helpers %u and %u; at most %d at once; list of jobs found held %u times, slept %u", cull_by[0], cull_by[1], cull_by[2], cull_by[3], cull_most, relaxed, relaxed_slept); }
+#endif
 }
 /* CullObjectsWithoutUmbra(params, boxes, list): which boxes are in the camera's view? For a flat camera looking straight ahead, as all of them in a level,
  * the six planes make a box too: three comparisons instead of six products of vectors, on one NEON register. Any other camera: Unity's. */
@@ -897,7 +906,7 @@ static void cull_boxes(const uint8_t *params, const float *box, uint32_t *list) 
 #ifdef BRO_AUTOPAD
 /* measuring only: what lies on top of what? */
 static void boxes(const uint8_t *params, const float *box, uint32_t *list) {
-    static volatile int busy; while (__sync_lock_test_and_set(&busy, 1)) ;
+    static volatile int busy; while (__sync_lock_test_and_set(&busy, 1)) sceKernelDelayThread(10);
     uint32_t n0 = list[1]; static uint32_t copy[8192], l2[2]; int same = 1;
     if (n0 <= 8192) { memcpy(copy, (void *) (uintptr_t) list[0], n0 * 4); l2[0] = (uint32_t) (uintptr_t) copy; l2[1] = n0; g_boxes(params, box, l2); }
     cull_boxes(params, box, list);
@@ -988,6 +997,11 @@ static void wake_helpers(void *semaphore, int n) {
 }
 /* The job waited for is in another thread's hands: look again soon. */
 static void wait_for_job(void) { static unsigned n; gc_safepoint(); if (++n % 32 == 0) sceKernelDelayThread(20); }
+/* AtomicList::Relax(): a thread that finds the list of jobs held by another one calls this until it is free again. On a phone the system shares the time out;
+ * here the holder may be put aside while the game, the drawing and a helper turn on the three cores: nothing moved any more (end of a level, PS Vita, 1.0.2).
+ * Sleeping now and then gives it a core. */
+unsigned relaxed, relaxed_slept;
+static void list_busy(void) { if (++relaxed % 32 == 0) { relaxed_slept++; sceKernelDelayThread(20); } }
 #ifdef BRO_AUTOPAD
 /* measuring only: how often is the same compressed block unpacked again? */
 static int (*g_lz4)(const uint32_t *, void *, int, int);
@@ -1192,7 +1206,10 @@ static int patch_unity(void) {
               if (*w == 0x1a00001du && w[0x1f] == 0xeb08f1dfu) {
                   r[0] = 0xe51ff004u; r[1] = (uint32_t) (uintptr_t) &wait_for_job;
                   *w = 0xea00001du; w[0x1f] = 0xeb000000u | (((0x2f6290u - 0x6b4978u - 8) >> 2) & 0xffffffu);
-              } else l_warn("WaitForJobGroup: unexpected code 0x%08x", (unsigned) *w); }
+              } else l_warn("WaitForJobGroup: unexpected code 0x%08x", (unsigned) *w);
+              uint32_t *x = (uint32_t *) (so_mod_unity.load_addr + 0x8f10fcu);
+              if (x[0] == 0xe320f001u && x[1] == 0xe12fff1eu) hook_arm((uintptr_t) x, (uintptr_t) &list_busy);      /* yield; bx lr: just the room for a jump */
+              else l_warn("AtomicList::Relax: unexpected code 0x%08x 0x%08x", (unsigned) x[0], (unsigned) x[1]); }
           else l_warn("job threads: unexpected code 0x%08x 0x%08x", (unsigned) q[0], (unsigned) q[1]); } }
     /* The lists of drawing commands of each camera are written by the helper threads, each with its own recorder, and
      * played in order by the drawing thread (Unity's "legacy graphics jobs", refused for OpenGL ES in InitializeGfxDevice). 

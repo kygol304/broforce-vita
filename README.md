@@ -198,7 +198,7 @@ No. Buy it, it's great: [Broforce on Steam](https://store.steampowered.com/app/2
 No. Everything runs on the console.
 
 **Does it work on a handheld Vita?**
-Yes: a player runs it on a PS Vita 2000 with firmware 3.60. They also had a few freezes, whose cause is not known yet. I only have a PS TV, so reports are welcome: open an issue and attach `ux0:data/broforce/log.txt`.
+Yes: a player runs it on a PS Vita 2000 with firmware 3.60. They also had a few freezes: version 1.0.3 fixes one cause, still to be confirmed on their console. I only have a PS TV, so reports are welcome: open an issue and attach `ux0:data/broforce/log.txt`.
 
 ## Credits
 
