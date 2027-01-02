@@ -63,6 +63,7 @@ The game runs on a real PS TV, and a player reports that it runs on a **handheld
 | Online play | ❌ Turned off |
 | Converter for your own copy, on Linux | ✅ |
 | Converter on Windows | ✅ Tested on a clean Windows 10: same files as on Linux |
+| Converter on a Mac | 🚧 New, not tried on a real Mac yet |
 
 **Performance.** The goal is a stable 30 FPS. In the last session measured on a PS TV, about 7 frames out of 10 were on time for 30 FPS. Heavy fights dropped to 21–25 FPS. Newer builds try to smooth out those moments, but have only been checked in the emulator so far.
 
@@ -74,10 +75,11 @@ One command on your PC, one folder to copy, one VPK to install.
 
 ### You need
 
-**On your PC** (Linux or Windows, 64-bit)
+**On your computer** (64-bit Linux or Windows PC, or a Mac)
 
-- Your own copy of Broforce on Steam, in its **Linux version** (on Windows, see [below](#on-windows-get-the-linux-version-of-the-game))
-- Linux only: Python 3.11 to 3.14. On Windows there is nothing to install, the converter brings its own Python
+- Your own copy of Broforce on Steam, in its **Linux version** (on Windows or a Mac, see [below](#on-windows-or-a-mac-get-the-linux-version-of-the-game))
+- Linux only: Python 3.11 to 3.14. On Windows and Mac there is nothing to install, the converter brings its own Python
+- Mac: macOS 11 or newer on Apple Silicon (M1 and later), macOS 10.15 or newer on Intel
 - 2 GB of free disk space and an Internet connection
 
 **On your console**
@@ -98,16 +100,27 @@ ur0:tai/kubridge.skprx
 
 ### 1. Convert your game
 
-Download the zip for your PC and extract it. It contains the converter and the VPK:
+Download the zip for your computer and extract it. It contains the converter and the VPK:
 
-| Your PC | Download | Then |
+| Your computer | Download | Then |
 |---|---|---|
 | **Windows** | [broforce-vita-windows.zip](https://github.com/kygol304/broforce-vita/releases/latest/download/broforce-vita-windows.zip) | double-click `convert.bat` |
 | **Linux** | [broforce-vita-linux.zip](https://github.com/kygol304/broforce-vita/releases/latest/download/broforce-vita-linux.zip) | run `sh convert.sh` in the folder |
+| **Mac** | [broforce-vita-mac.zip](https://github.com/kygol304/broforce-vita/releases/latest/download/broforce-vita-mac.zip) | see [On a Mac](#on-a-mac) |
 
 It finds the game in your Steam library. If it doesn't, give it the folder: `sh convert.sh "/path/to/Broforce"` or `convert.bat "C:\path\to\Broforce"`.
 
 The first run downloads 270 MB from Unity's own server (the Android version of the engine the game uses). The conversion itself takes a few minutes. Your game is only read, never changed.
+
+#### On a Mac
+
+Get the [Linux version of the game](#on-windows-or-a-mac-get-the-linux-version-of-the-game) first. Then:
+
+1. Open the **Terminal** app.
+2. Type `sh` and a space, then drag `convert-mac.sh` from the extracted folder into the window.
+3. Press Enter. If the game is not found, do it again and also drag the game's folder before pressing Enter.
+
+Start it from the Terminal, not with a double-click. I am not a registered Apple developer, so macOS would block the converter's three small tools because they were downloaded: the script removes that mark from these three files only. Their source code is in `converter/`.
 
 ### 2. Copy the result
 
@@ -119,13 +132,13 @@ Copy `broforce.vpk` (it is in the zip, next to the converter) to the console, op
 
 The first launch and the first levels are slower: the console compiles the shaders once and keeps them.
 
-### On Windows: get the Linux version of the game
+### On Windows or a Mac: get the Linux version of the game
 
-Steam installs the Windows version, which cannot be converted. To get the Linux one next to it:
+Steam installs the version made for your computer, which cannot be converted. To get the Linux one next to it:
 
-1. Press Windows + R and open `steam://open/console`.
+1. Press Windows + R (on a Mac: use your browser) and open `steam://open/console`.
 2. In the Steam console, type `download_depot 274190 274193`.
-3. When Steam says it is done, run `convert.bat`. (These steps come from Steam's documented commands and have not been tried for this game yet.) If the game is not found, give it the folder shown by Steam.
+3. When Steam says it is done, run the converter. (These steps come from Steam's documented commands and have not been tried for this game yet.) If the game is not found, give it the folder shown by Steam.
 
 ### If it does not work
 

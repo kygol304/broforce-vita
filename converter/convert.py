@@ -8,13 +8,14 @@ Result: output/ux0/data/broforce, to copy to ux0:data/ on the console."""
 import argparse, concurrent.futures as cf, glob, gzip, hashlib, os, platform, re, shutil, struct, subprocess, sys, threading, time, urllib.request, zipfile, zlib
 import xml.etree.ElementTree as ET
 HERE = os.path.dirname(os.path.abspath(__file__)); BIN = os.path.join(HERE, "bin"); STEPS = os.path.join(HERE, "steps")
-WIN = os.name == "nt"; TAG = "win-x64" if WIN else "linux-x64"; UNITY = b"2017.4.7f1"
+WIN = os.name == "nt"; MAC = sys.platform == "darwin"; ARM = platform.machine().lower() in ("arm64", "aarch64")
+TAG = "win-x64" if WIN else "osx-" + ("arm64" if ARM else "x64") if MAC else "linux-x64"; LIB = ".dll" if WIN else ".dylib" if MAC else ".so"; UNITY = b"2017.4.7f1"
 URL = "https://download.unity3d.com/download_unity/de9eb5ca33c5/MacEditorTargetInstaller/UnitySetup-Android-Support-for-Editor-2017.4.7f1.pkg"
 URL_SIZE = 269846556
 LIBUNITY = "820ddf067ef52a293ee12fc0350c76c3"            # md5 of the engine the loader was written for: its hooks are at fixed addresses
 PATCHES = "rewired-android,streaming-assets-all,data-path,broforce-compatibility,vita-oil,vita-effects,vita-unaligned"
 HELP_LINUX = """
-The converter needs the LINUX version of Broforce. If Steam installed the Windows version:
+The converter needs the LINUX version of Broforce. If Steam installed the version for Windows or Mac:
   1. Press Windows+R (or use a browser) and open  steam://open/console
   2. In the Steam console, type:  download_depot 274190 274193
   3. When it is done, Steam shows the folder. Run the converter with it:  convert "that folder" """
@@ -29,6 +30,8 @@ def md5(f):
 # --- the game -------------------------------------------------------------------------------------------------------------
 def libraries():
     h = os.path.expanduser("~"); r = [h + "/.local/share/Steam", h + "/.steam/steam", h + "/.var/app/com.valvesoftware.Steam/.local/share/Steam", h + "/snap/steam/common/.local/share/Steam"]
+    if MAC:
+        s = h + "/Library/Application Support/Steam"; r = [s, s + "/Steam.AppBundle/Steam/Contents/MacOS"]      # the second one: where download_depot writes
     if WIN:
         r = [os.path.join(os.environ.get(v, "C:\\Program Files (x86)"), "Steam") for v in ("ProgramFiles(x86)", "ProgramFiles")]
         try:
@@ -116,7 +119,7 @@ class Work:
     def __init__(s, game, work, jobs):
         s.game, s.dir, s.jobs = game, work, jobs; s.data = os.path.join(work, "data"); s.logs = os.path.join(work, "logs"); s.lock = threading.Lock()
         s.env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1", BRO_MATERIALS=os.path.join(work, "materials.json"), DOTNET_BUNDLE_EXTRACT_BASE_DIR=os.path.join(work, "net"),
-                     BRO_DXT=os.path.join(BIN, "dxt-" + TAG + (".dll" if WIN else ".so")), BRO_ADPCM=os.path.join(BIN, "adpcm-" + TAG + (".dll" if WIN else ".so")))
+                     BRO_DXT=os.path.join(BIN, "dxt-" + TAG + LIB), BRO_ADPCM=os.path.join(BIN, "adpcm-" + TAG + LIB))
         os.makedirs(s.logs, exist_ok=True)
     def run(s, log, *cmd):
         p = os.path.join(s.logs, os.path.basename(log) + ".txt")
@@ -171,7 +174,9 @@ def assemble(w, unity, out):
     def put(src, rel): p = os.path.join(out, *rel.split("/")); os.makedirs(os.path.dirname(p), exist_ok=True); shutil.copyfile(src, p)
     def tree(root):
         for r, _, fs in os.walk(root):
-            for f in fs: p = os.path.join(r, f); yield p, os.path.relpath(p, root).replace(os.sep, "/")
+            for f in fs:
+                if f == ".DS_Store" or f.startswith("._"): continue      # left by macOS in the folders one opens
+                p = os.path.join(r, f); yield p, os.path.relpath(p, root).replace(os.sep, "/")
     for p, rel in tree(os.path.join(g, "Mono", "etc")):
         if "Browsers/" in rel: continue      # for web servers only, and some consoles refuse to copy Compat.browser
         ent[D + "Managed/etc/" + rel] = p; put(p, D + "Managed/etc/" + rel)      # Mono opens them outside the archive
@@ -192,7 +197,7 @@ def main():
     a.add_argument("game", nargs="?", help="folder of the game (default: looked for in Steam)"); a.add_argument("--output", default=os.path.join(HERE, "..", "output"), help="where to write the result")
     a.add_argument("--jobs", type=int, default=0, help="files converted at the same time"); a.add_argument("--keep", action="store_true", help="keep the working files")
     a = a.parse_args(); t = time.time()
-    if platform.machine().lower() not in ("x86_64", "amd64") or sys.platform not in ("linux", "win32"): raise Stop("The converter runs on 64-bit PCs, with Linux or Windows.")
+    if not (MAC and ARM) and platform.machine().lower() not in ("x86_64", "amd64") or sys.platform not in ("linux", "win32", "darwin"): raise Stop("The converter runs on Macs and on 64-bit PCs with Linux or Windows.")
     out = os.path.abspath(a.output); dst = os.path.join(out, "ux0", "data", "broforce"); cache = os.path.join(HERE, "cache"); os.makedirs(cache, exist_ok=True)
     if os.path.exists(dst): raise Stop("There is already a result here: %s\nMove or delete it, or choose another folder with --output." % dst)
     game = find_game(a.game); say("Game: " + game)
